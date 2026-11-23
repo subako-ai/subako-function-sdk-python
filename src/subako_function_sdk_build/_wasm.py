@@ -86,7 +86,8 @@ def run_module(
         finally:
             timer.cancel()
         stdout, stderr = (work / "stdout").read_bytes(), (work / "stderr").read_bytes()
-    if len(stdout) > limits.stdout_bytes:
+    # The worker fails a call once stdout reaches its limit, not only past it.
+    if len(stdout) >= limits.stdout_bytes:
         stdout, exit_code = stdout[: limits.stdout_bytes], -1
     if len(stderr) > limits.stderr_bytes:
         exit_code = -1

@@ -29,7 +29,8 @@ without `site` and with nothing prepended to `sys.path`.
   bytecode is used. fd 1 belongs to the SDK alone, which writes each protocol
   line there with `os.write(1, ...)`. Exit codes: an uncaught exception prints
   its traceback and exits 1; `SystemExit` exits with its code; if `main`
-  returns without the SDK having called `_subako.mark_served()`, it exits 2.
+  returns without `serve()` having started (`subako_function_sdk._server.serving`),
+  it exits 1 saying so.
 - `module.wasm --compile`: compiles every `.py` under `/package` with
   `compileall`, `invalidation_mode=UNCHECKED_HASH`, quietly; exits 1 if any
   file fails. The build runs it once with `/package` writable.
@@ -51,8 +52,6 @@ the SDK still imports under a regular CPython.
   non-blocking stdin is retried every millisecond, as the TypeScript runtime
   does. Raises `OSError` on any other read error. Use it instead of reading
   fd 0 yourself.
-- `mark_served() -> None`: records that `serve()` started. Call it before
-  reading the first line.
 
 ## Building
 
@@ -65,8 +64,8 @@ the SDK still imports under a regular CPython.
 wasi-sdk sysroot into `cpython/`, checking each against a pinned SHA-256.
 `lib_zip.py` drops `test`, `idlelib`, `tkinter`, `turtledemo`, `ensurepip`,
 `profiling`, `_pyrepl`, `pydoc_data` and `unittest`, compiles the rest with the
-freshly built `module.wasm --compile` (under wasmtime-py, from the SDK's own
-project), and writes a reproducible zip: sorted entries, 1980-01-01 times, mode
+freshly built `module.wasm --compile` (run as the build runs it, through the
+SDK's own `subako_function_sdk_build`), and writes a reproducible zip: sorted entries, 1980-01-01 times, mode
 0644, no compression (the runtime has no zlib). The standard library is
 compiled while mounted at `/package/lib.zip`, so tracebacks name the paths it
 has at run time.

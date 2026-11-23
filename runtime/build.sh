@@ -19,8 +19,8 @@ esac
 cargo build --release --locked
 mkdir -p dist
 cp target/wasm32-wasip1/release/module.wasm dist/module.wasm
-# lib_zip.py runs module.wasm through wasmtime-py, a dependency of the SDK's
-# own project.
+# lib_zip.py runs module.wasm the way the build does, through the SDK's own
+# subako_function_sdk_build.
 uv run --frozen --project .. python -I lib_zip.py dist/module.wasm cpython/lib/python3.15 dist/lib.zip
 
 if command -v sha256sum >/dev/null; then

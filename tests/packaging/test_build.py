@@ -33,6 +33,7 @@ def test_build_lays_out_the_package_with_bytecode_for_every_module(project: Path
 
     dist = tmp_path / "dist"
     assert report.tools == ["repo"]
+    assert report.app == ["main.py"]
     assert sorted(path.name for path in dist.iterdir()) == ["assets", "module.wasm", "subako-package.json"]
     assert (dist / "module.wasm").read_bytes() == (RUNTIME_DIR / "module.wasm").read_bytes()
     assert json.loads((dist / "assets" / "subako-package.json").read_text())["name"] == "github-python"
@@ -40,6 +41,17 @@ def test_build_lays_out_the_package_with_bytecode_for_every_module(project: Path
     assert sources
     for source in sources:
         assert list((source.parent / "__pycache__").glob(f"{source.stem}.cpython-315.pyc")), source
+
+
+def test_a_failed_build_leaves_nothing_the_next_build_refuses(project: Path, tmp_path: Path) -> None:
+    main = (project / "main.py").read_text()
+    (project / "main.py").write_text(main.replace("serve([repo])", ""))
+    with pytest.raises(BuildError, match="did not answer tools/list"):
+        build(project, tmp_path / "dist")
+    assert not (tmp_path / "dist").exists()
+
+    (project / "main.py").write_text(main)
+    assert build(project, tmp_path / "dist").tools == ["repo"]
 
 
 def test_pack_writes_the_same_bytes_for_the_same_build(project: Path, tmp_path: Path) -> None:

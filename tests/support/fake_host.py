@@ -10,7 +10,6 @@ class FakeHost:
     written: list[str] = field(default_factory=list[str])
     http_sent: list[dict[str, object]] = field(default_factory=list[dict[str, object]])
     http_answers: list[str | OSError] = field(default_factory=list[str | OSError])
-    served: bool = False
 
     def read_line(self) -> bytes | None:
         return self.lines.pop(0) if self.lines else None
@@ -27,9 +26,6 @@ class FakeHost:
 
     def package_name(self) -> str:
         return "test-package"
-
-    def mark_served(self) -> None:
-        self.served = True
 
 
 def ok(text: str, status: int = 200, headers: dict[str, str] | None = None) -> str:

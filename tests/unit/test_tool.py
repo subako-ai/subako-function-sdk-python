@@ -1,10 +1,13 @@
 import base64
 import json
-from typing import TYPE_CHECKING
+import subprocess
+import sys
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from subako_function_sdk import answer, tool
+from subako_function_sdk import Answer, answer, tool
 from subako_function_sdk._answer import volume_uri
 
 if TYPE_CHECKING:
@@ -89,3 +92,44 @@ def test_results_are_json_the_worker_can_read() -> None:
         return "日本語"
 
     json.loads(json.dumps(tool(text).call({})))
+
+
+def test_a_sync_tool_never_imports_asyncio() -> None:
+    source = (
+        "import sys\n"
+        "from subako_function_sdk import tool\n"
+        "def text() -> str:\n"
+        "    '''Returns text.'''\n"
+        "    return 'x'\n"
+        "tool(text).call({})\n"
+        "print('asyncio' in sys.modules)\n"
+    )
+    run = subprocess.run([sys.executable, "-c", source], capture_output=True, text=True, check=True)
+    assert run.stdout.strip() == "False"
+
+
+@dataclass
+class Point:
+    x: int
+    y: int
+
+
+def test_an_answer_of_a_dataclass_keeps_its_output_schema_and_checks_it() -> None:
+    def pictured() -> Answer[Point]:
+        """Returns a point with a picture."""
+        return answer(Point(x=1, y=cast("int", "two"))).with_image(b"\x89PNG", "image/png")
+
+    described = tool(pictured)
+    assert "outputSchema" in described.listing()
+    assert described.call({}) == {
+        "content": [{"type": "text", "text": "The tool's output does not match its schema: y: expected integer"}],
+        "isError": True,
+    }
+
+
+def test_a_list_of_dataclasses_goes_as_json_text() -> None:
+    def points() -> list[Point]:
+        """Returns points."""
+        return [Point(x=1, y=2)]
+
+    assert tool(points).call({}) == {"content": [{"type": "text", "text": '[{"x":1,"y":2}]'}]}

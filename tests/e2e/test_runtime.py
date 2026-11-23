@@ -85,16 +85,17 @@ def test_sys_exit_keeps_its_code(dist: Path, tmp_path: Path) -> None:
     assert run(dist, with_main(dist, tmp_path, "import sys\nsys.exit(5)\n")).exit_code == 5
 
 
-def test_main_that_never_serves_exits_2_saying_so(dist: Path, tmp_path: Path) -> None:
+def test_main_that_never_serves_exits_1_saying_so(dist: Path, tmp_path: Path) -> None:
     result = run(dist, with_main(dist, tmp_path, "x = 1\n"))
-    assert result.exit_code == 2
+    assert result.exit_code == 1
     assert b"serve" in result.stderr
 
 
 def test_read_line_strips_crlf_and_keeps_a_last_line_without_newline(dist: Path, tmp_path: Path) -> None:
     source = (
         "import _subako\n"
-        "_subako.mark_served()\n"
+        "from subako_function_sdk._server import serving\n"
+        "serving.started = True\n"
         "while (line := _subako.read_line()) is not None:\n"
         "    print(repr(line))\n"
     )

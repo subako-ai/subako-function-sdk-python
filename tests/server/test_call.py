@@ -2,13 +2,16 @@ import asyncio
 import json
 import sys
 from dataclasses import dataclass
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from inline_snapshot import snapshot
 
 from subako_function_sdk import answer, serve, tool
-from subako_function_sdk._server import Server, ServerInfo
+from subako_function_sdk._server import Server, ServerInfo, serving
 from support.fake_host import FakeHost
+
+if TYPE_CHECKING:
+    import pytest
 
 META: dict[str, object] = {
     "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -134,13 +137,14 @@ def test_an_unknown_tool_is_a_tool_error_not_a_protocol_error() -> None:
     assert call("nope") == {"content": [{"type": "text", "text": "unknown tool: nope"}], "isError": True}
 
 
-def test_serve_answers_each_line_until_stdin_closes_and_marks_itself_served() -> None:
+def test_serve_answers_each_line_until_stdin_closes_and_marks_itself_started(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(serving, "started", False)
     request = {"jsonrpc": "2.0", "id": 7, "method": "server/discover", "params": {"_meta": META}}
     host = FakeHost(lines=[json.dumps(request).encode(), b'{"jsonrpc":"2.0","method":"x"}'])
 
     serve([greet], host=host)
 
-    assert host.served
+    assert serving.started
     assert [json.loads(line)["id"] for line in host.written] == [7]
     assert (
         json.loads(host.written[0])["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "test-package"

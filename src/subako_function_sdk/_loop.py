@@ -1,7 +1,10 @@
 import asyncio
-import inspect
 import selectors
 from asyncio.selector_events import BaseSelectorEventLoop
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Coroutine
 
 
 class WasiLoop(BaseSelectorEventLoop):
@@ -20,8 +23,6 @@ class WasiLoop(BaseSelectorEventLoop):
         pass
 
 
-def settle(returned: object) -> object:
-    """Return `returned`, first running it to the end on a `WasiLoop` when it is a coroutine."""
-    if inspect.iscoroutine(returned):
-        return asyncio.run(returned, loop_factory=WasiLoop)
-    return returned
+def run(coroutine: Coroutine[object, object, object]) -> object:
+    """Run `coroutine` to its end on a `WasiLoop`."""
+    return asyncio.run(coroutine, loop_factory=WasiLoop)

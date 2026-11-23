@@ -1,3 +1,4 @@
+import dataclasses
 import json
 
 MAX_DEPTH = 512
@@ -9,13 +10,19 @@ class TooDeepError(ValueError):
 
 
 def encode(value: object) -> str:
-    """Write `value` as one compact JSON line, as the Rust and TypeScript SDKs do.
+    """Write `value` as one compact JSON line, as the Rust and TypeScript SDKs do, a dataclass as its fields.
 
     Raise `ValueError` for what JSON or UTF-8 cannot carry (NaN, a lone surrogate).
     """
-    text = json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    text = json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False, default=_dataclass_fields)
     text.encode()
     return text
+
+
+def _dataclass_fields(value: object) -> object:
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return dataclasses.asdict(value)
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
 def decode(text: str) -> object:

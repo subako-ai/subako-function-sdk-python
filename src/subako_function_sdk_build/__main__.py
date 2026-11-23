@@ -22,7 +22,7 @@ def main() -> None:
             report = build(args.project, args.out)
             sys.stderr.write(
                 f"built {args.out}: {len(report.tools)} tools ({', '.join(report.tools)}), "
-                f"{report.files} asset files, {report.bytes / 1024 / 1024:.1f} MiB\n"
+                f"app {', '.join(report.app)}, {report.files} asset files, {report.bytes / 1024 / 1024:.1f} MiB\n"
             )
         else:
             sys.stderr.write(f"packed {pack(args.dist, args.out)}\n")

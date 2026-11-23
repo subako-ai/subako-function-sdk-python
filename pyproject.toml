@@ -58,6 +58,8 @@ known-first-party = ["subako_function_sdk", "subako_function_sdk_build", "suppor
 "tests/**" = ["S101", "S603", "PLR2004", "D", "SLF001", "ARG"]
 # The build runs uv with arguments it builds itself, never a shell.
 "src/subako_function_sdk_build/_build.py" = ["S603"]
+# Only async tools import asyncio, which costs every call of a fresh instance tens of milliseconds.
+"src/subako_function_sdk/_tool.py" = ["PLC0415"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -77,7 +79,7 @@ executionEnvironments = [
 testpaths = ["tests"]
 pythonpath = ["tests"]
 addopts = "--strict-markers --cov --cov-report=term-missing"
-markers = ["e2e: runs the built module.wasm (needs runtime/dist)"]
+markers = ["e2e: runs the built module.wasm (needs src/subako_function_sdk_build/_runtime, from runtime/build.sh)"]
 
 [tool.coverage.run]
 branch = true

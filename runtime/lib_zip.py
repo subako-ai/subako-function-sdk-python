@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import wasmtime
+from subako_function_sdk_build._wasm import run_module
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -25,36 +25,13 @@ FIXED_TIME = (1980, 1, 1, 0, 0, 0)
 FILE_MODE = 0o100644
 
 
-def refuse(_ptr: int, _len: int) -> int:
-    return -1
-
-
 def compile_package(module_wasm: Path, package: Path) -> None:
-    """Run `module.wasm --compile` as the worker would: no env, /package and /volume/tmp only."""
-    engine = wasmtime.Engine()
-    store = wasmtime.Store(engine)
-    linker = wasmtime.Linker(engine)
-    linker.define_wasi()
-    always_fails = wasmtime.FuncType([wasmtime.ValType.i32(), wasmtime.ValType.i32()], [wasmtime.ValType.i32()])
-    linker.define_func("subako_http", "request", always_fails, refuse)
-    linker.define_func("subako_http", "read_response", always_fails, refuse)
+    """Run `module.wasm --compile` the way the build compiles a package, with `package` writable."""
     with tempfile.TemporaryDirectory() as volume_tmp:
-        wasi = wasmtime.WasiConfig()
-        wasi.argv = ["module", "--compile"]
-        wasi.preopen_dir(str(package), "/package")
-        wasi.preopen_dir(volume_tmp, "/volume/tmp")
-        wasi.inherit_stdout()
-        wasi.inherit_stderr()
-        store.set_wasi(wasi)
-        instance = linker.instantiate(store, wasmtime.Module(engine, module_wasm.read_bytes()))
-        start = instance.exports(store)["_start"]
-        if not isinstance(start, wasmtime.Func):
-            sys.exit("module.wasm exports no _start function")
-        try:
-            start(store)
-        except wasmtime.ExitTrap as exit_trap:
-            if exit_trap.code != 0:
-                sys.exit(f"module.wasm --compile exited {exit_trap.code}")
+        run = run_module(module_wasm, package, args=["--compile"], writable=True, volume_tmp=Path(volume_tmp))
+    if run.exit_code != 0:
+        sys.stderr.buffer.write(run.stderr)
+        sys.exit(f"module.wasm --compile exited {run.exit_code}")
 
 
 def move_bytecode_beside_source(stdlib: Path) -> None:

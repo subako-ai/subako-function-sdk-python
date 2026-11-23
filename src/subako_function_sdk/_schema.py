@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Annotated, Literal, Protocol, Union, cast, get_args, get_origin, get_type_hints
 
+from subako_function_sdk._answer import Answer
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -31,8 +33,6 @@ class _Shape(Protocol):
 
     def parse(self, value: object, path: str) -> object: ...
 
-    def dump(self, value: object, path: str) -> object: ...
-
 
 @dataclass(frozen=True)
 class _Scalar:
@@ -57,9 +57,6 @@ class _Scalar:
             return self.kind(value)
         raise InvalidValueError(path, f"expected {self.schema['type']}")
 
-    def dump(self, value: object, path: str) -> object:
-        return self.parse(value, path)
-
 
 @dataclass(frozen=True)
 class _List:
@@ -74,12 +71,6 @@ class _List:
             raise InvalidValueError(path, "expected array")
         items = cast("list[object]", value)
         return [self.item.parse(item, f"{path}[{index}]") for index, item in enumerate(items)]
-
-    def dump(self, value: object, path: str) -> object:
-        if not isinstance(value, list):
-            raise InvalidValueError(path, "expected array")
-        items = cast("list[object]", value)
-        return [self.item.dump(item, f"{path}[{index}]") for index, item in enumerate(items)]
 
 
 @dataclass(frozen=True)
@@ -96,10 +87,6 @@ class _Enum:
             raise InvalidValueError(path, f"expected one of {', '.join(self.values)}")
         return self.convert(value)
 
-    def dump(self, value: object, path: str) -> object:
-        self.parse(value, path)
-        return str(value)
-
 
 @dataclass(frozen=True)
 class _Nullable:
@@ -115,9 +102,6 @@ class _Nullable:
     def parse(self, value: object, path: str) -> object:
         return None if value is None else self.inner.parse(value, path)
 
-    def dump(self, value: object, path: str) -> object:
-        return None if value is None else self.inner.dump(value, path)
-
 
 @dataclass(frozen=True)
 class _Described:
@@ -130,9 +114,6 @@ class _Described:
 
     def parse(self, value: object, path: str) -> object:
         return self.inner.parse(value, path)
-
-    def dump(self, value: object, path: str) -> object:
-        return self.inner.dump(value, path)
 
 
 class _Default(StrEnum):
@@ -171,14 +152,6 @@ class _Object:
         fields = self.parse_fields(value, path)
         return fields if self.build is None else self.build(**fields)
 
-    def dump(self, value: object, path: str) -> object:
-        if self.build is None or not isinstance(value, self.build):
-            raise InvalidValueError(path, "expected " + ("object" if self.build is None else self.build.__name__))
-        return {
-            field.name: field.shape.dump(getattr(value, field.name), f"{path}.{field.name}" if path else field.name)
-            for field in self.fields
-        }
-
     def parse_fields(self, value: object, path: str) -> dict[str, object]:
         if not isinstance(value, dict):
             raise InvalidValueError(path, "expected object")
@@ -210,13 +183,22 @@ class Description:
 
     def dump_output(self, value: object) -> object:
         """Return `value` as JSON, checked against the output schema when there is one."""
-        return value if self.output is None else self.output.dump(value, "")
+        if self.output is None:
+            return value
+        expected = cast("type", self.output.build)
+        if not isinstance(value, expected) or not dataclasses.is_dataclass(value) or isinstance(value, type):
+            raise InvalidValueError("", f"expected {expected.__name__}")
+        data = dataclasses.asdict(value)
+        self.output.parse_fields(data, "")
+        return data
 
 
 def describe(fn: Callable[..., object]) -> Description:
-    """Describe `fn`'s parameters and, for a dataclass return, its result as JSON Schema."""
+    """Describe `fn`'s parameters and, for a dataclass return (or an `Answer` of one), its result as JSON Schema."""
     arguments = _Object(_parameters_of(fn), build=None)
     returned = get_type_hints(fn, include_extras=True).get("return")
+    if get_origin(returned) is Answer:
+        (returned,) = get_args(returned)
     output = _shape_of(returned) if isinstance(returned, type) and dataclasses.is_dataclass(returned) else None
     return Description(
         input_schema=arguments.schema,

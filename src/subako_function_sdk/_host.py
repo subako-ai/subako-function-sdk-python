@@ -34,10 +34,6 @@ class Host(Protocol):
 
     def package_name(self) -> str: ...
 
-    def mark_served(self) -> None:
-        """Tell the runtime `serve()` ran, so it does not report that `main.py` never served."""
-        ...
-
 
 current_host: ContextVar[Host] = ContextVar("current_host")
 
@@ -45,7 +41,6 @@ current_host: ContextVar[Host] = ContextVar("current_host")
 class _SubakoModule(Protocol):
     def read_line(self) -> bytes | None: ...
     def http_request(self, request: str, /) -> str: ...
-    def mark_served(self) -> None: ...
 
 
 class WasmHost:
@@ -70,12 +65,13 @@ class WasmHost:
             raise TypeError(f"{_MANIFEST} has no name")
         return name
 
-    def mark_served(self) -> None:
-        self._subako.mark_served()
-
 
 class BoundedWriter(io.RawIOBase):
-    """Writes to `fd` until `limit` bytes, then one marker, instead of failing every later write."""
+    """Writes to `fd` until `limit` bytes, then one marker, instead of failing every later write.
+
+    The worker's own limit counts what anything else wrote to fd 2 too (a `logging` handler holding the
+    original stderr), so a failed write also means the limit is reached.
+    """
 
     def __init__(self, fd: int, limit: int = STDERR_MAX_BYTES) -> None:
         super().__init__()
@@ -87,13 +83,17 @@ class BoundedWriter(io.RawIOBase):
 
     def write(self, b: Buffer, /) -> int:
         data = bytes(b)
-        if self._left >= 0:
+        if self._left < 0:
+            return len(data)
+        try:
             if len(data) <= self._left:
                 _write_all(self._fd, data)
                 self._left -= len(data)
             else:
                 _write_all(self._fd, data[: self._left] + _TRUNCATED)
                 self._left = -1
+        except OSError:
+            self._left = -1
         return len(data)
 
 

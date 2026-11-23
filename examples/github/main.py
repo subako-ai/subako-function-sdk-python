@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from http import HTTPStatus
 from typing import Annotated, cast
+from urllib.parse import quote
 
 from subako_function_sdk import Param, http, serve, tool
 
@@ -20,7 +21,9 @@ def repo(
     """Look up a public GitHub repository's star count and description."""
     # GitHub refuses requests without a User-Agent.
     headers = {"accept": "application/vnd.github+json", "user-agent": "subako-function-sdk-python-example"}
-    found = http.get(f"https://api.github.com/repos/{owner}/{name}", headers=headers)
+    # The model chooses owner and name, so quote them: ".." would otherwise reach another path.
+    url = f"https://api.github.com/repos/{quote(owner, safe='')}/{quote(name, safe='')}"
+    found = http.get(url, headers=headers)
     if found.status != HTTPStatus.OK:
         raise LookupError(f"GitHub answered {found.status} for {owner}/{name}")
     data = found.json()

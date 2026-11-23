@@ -37,7 +37,7 @@ def test_build_then_pack_from_the_project_directory(tmp_path: Path) -> None:
     packed = cli("pack", cwd=project)
 
     assert built.returncode == 0, built.stderr
-    assert built.stderr.startswith("built dist: 1 tools (repo)")
+    assert built.stderr.startswith("built dist: 1 tools (repo), app main.py")
     assert packed.returncode == 0, packed.stderr
     assert (project / "github-python.tar.gz").is_file()
 

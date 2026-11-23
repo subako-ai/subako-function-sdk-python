@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, cast
 
 from subako_function_sdk import _wire
 from subako_function_sdk._answer import Answer, ContentBlock, TextBlock, content_json
-from subako_function_sdk._loop import settle
 from subako_function_sdk._schema import Description, InvalidValueError, describe
 
 if TYPE_CHECKING:
@@ -47,7 +46,7 @@ class Tool:
         except InvalidValueError as error:
             return failure(f"Invalid arguments: {error}")
         try:
-            returned = settle(self.fn(**kwargs))
+            returned = _settle(self.fn(**kwargs))
             value, extra = _split(returned)
             try:
                 sent = self.described.dump_output(value)
@@ -72,6 +71,16 @@ def tool(fn: Callable[..., object]) -> Tool:
     if len(description) > DESCRIPTION_MAX_CHARS:
         raise ValueError(f"tool {name!r}: its description is over {DESCRIPTION_MAX_CHARS} characters")
     return Tool(name=name, description=description, fn=fn, described=describe(fn))
+
+
+def _settle(returned: object) -> object:
+    """Return `returned`, first running it to its end when it is a coroutine."""
+    if not inspect.iscoroutine(returned):
+        return returned
+    # Importing asyncio costs every call of a fresh instance tens of milliseconds, so only async tools pay it.
+    from subako_function_sdk._loop import run
+
+    return run(returned)
 
 
 def failure(message: str) -> CallToolResult:

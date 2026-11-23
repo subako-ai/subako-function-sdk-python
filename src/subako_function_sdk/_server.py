@@ -33,6 +33,15 @@ type Id = str | int | float
 type Message = dict[str, object]
 
 
+@dataclass
+class _Serving:
+    started: bool = False
+
+
+serving = _Serving()
+"""Whether `serve()` started; the runtime fails a `main.py` that returns without it."""
+
+
 @dataclass(frozen=True)
 class ServerInfo:
     name: str
@@ -141,7 +150,7 @@ def serve(tools: Sequence[Tool], info: ServerInfo | None = None, host: Host | No
     """Answer the worker's requests with `tools` until it closes stdin. Call it once, from `main.py`."""
     host = host or WasmHost()
     server = Server(tools, info or ServerInfo(name=host.package_name()))
-    host.mark_served()
+    serving.started = True
     if isinstance(host, WasmHost):
         install_bounded_stderr()
     token = current_host.set(host)

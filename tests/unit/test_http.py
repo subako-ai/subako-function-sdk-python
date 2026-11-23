@@ -1,4 +1,5 @@
 import json
+import re
 from typing import TYPE_CHECKING
 
 import pytest
@@ -73,36 +74,33 @@ def test_save_to_redirects_and_timeout_are_sent_and_a_saved_body_is_a_file(host:
 
 
 @pytest.mark.parametrize(
-    ("answer", "kind", "raw_kind"),
+    ("answer", "kind", "message"),
     [
         (
             '{"error":{"kind":"host_not_allowed","message":"no"}}',
             http.HttpErrorKind.HOST_NOT_ALLOWED,
-            "host_not_allowed",
+            "no",
         ),
-        ('{"error":{"kind":"brand_new","message":"no"}}', http.HttpErrorKind.UNKNOWN, "brand_new"),
-        (OSError("subako_http.request returned -1"), http.HttpErrorKind.ABI, "abi"),
-        ("not json", http.HttpErrorKind.ABI, "abi"),
-        ('{"ok":{"status":"200","headers":{},"body":{"type":"inline","text":""}}}', http.HttpErrorKind.ABI, "abi"),
-        ('{"ok":{"status":200,"headers":{},"body":{"type":"stream"}}}', http.HttpErrorKind.ABI, "abi"),
+        ('{"error":{"kind":"brand_new","message":"no"}}', http.HttpErrorKind.UNKNOWN, "brand_new: no"),
+        (OSError("subako_http.request returned -1"), http.HttpErrorKind.ABI, "returned -1"),
+        ("not json", http.HttpErrorKind.ABI, "Expecting value"),
+        (
+            '{"ok":{"status":"200","headers":{},"body":{"type":"inline","text":""}}}',
+            http.HttpErrorKind.ABI,
+            "status is not an integer",
+        ),
+        ('{"ok":{"status":200,"headers":{},"body":{"type":"stream"}}}', http.HttpErrorKind.ABI, "type 'stream'"),
     ],
 )
 def test_failures_raise_http_error_with_their_kind(
-    host: FakeHost, answer: str | OSError, kind: http.HttpErrorKind, raw_kind: str
+    host: FakeHost, answer: str | OSError, kind: http.HttpErrorKind, message: str
 ) -> None:
     host.http_answers.append(answer)
-    with pytest.raises(http.HttpError) as raised:
+    with pytest.raises(http.HttpError, match=re.escape(message)) as raised:
         http.get("https://example.com")
-    assert (raised.value.kind, raised.value.raw_kind) == (kind, raw_kind)
+    assert raised.value.kind is kind
 
 
 def test_http_outside_serve_says_where_it_works() -> None:
     with pytest.raises(http.HttpError, match="only inside a tool"):
         http.get("https://example.com")
-
-
-def test_a_request_over_the_worker_limit_is_refused_before_it_is_sent(host: FakeHost) -> None:
-    with pytest.raises(http.HttpError) as raised:
-        http.request("https://example.com", method=http.Method.POST, body="x" * http.REQUEST_MAX_BYTES)
-    assert raised.value.kind is http.HttpErrorKind.TOO_LARGE
-    assert host.http_sent == []

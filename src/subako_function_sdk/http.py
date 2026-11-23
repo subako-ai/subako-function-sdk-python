@@ -8,9 +8,6 @@ from typing import cast
 from subako_function_sdk import _wire
 from subako_function_sdk._host import current_host
 
-REQUEST_MAX_BYTES = 8 * 1024 * 1024
-"""The worker refuses a larger request; send a big body as a `VolumeFile`."""
-
 
 class Method(StrEnum):
     GET = "GET"
@@ -69,10 +66,9 @@ class HttpErrorKind(StrEnum):
 class HttpError(Exception):
     """Why a request produced no response, in a message written for the model."""
 
-    def __init__(self, kind: HttpErrorKind, message: str, raw_kind: str | None = None) -> None:
+    def __init__(self, kind: HttpErrorKind, message: str) -> None:
         super().__init__(message)
         self.kind = kind
-        self.raw_kind = raw_kind or kind.value
 
 
 @dataclass(frozen=True)
@@ -84,7 +80,7 @@ class Response:
 
     @property
     def text(self) -> str:
-        """Return the body; raise `ValueError` when it was saved to a file."""
+        """Return the body; raise `TypeError` when it was saved to a file."""
         if not isinstance(self.body, InlineBody):
             raise TypeError(f"the body was saved to {self.body.path}, so read that file")
         return self.body.text
@@ -113,10 +109,6 @@ def request(
     if timeout is not None:
         wire["timeout_ms"] = max(1, math.ceil(timeout * 1000))
     encoded = _wire.encode(wire)
-    if len(encoded.encode()) > REQUEST_MAX_BYTES:
-        raise HttpError(
-            HttpErrorKind.TOO_LARGE, f"the request is over {REQUEST_MAX_BYTES} bytes; send the body as a VolumeFile"
-        )
     host = current_host.get(None)
     if host is None:
         raise HttpError(HttpErrorKind.ABI, "http works only inside a tool that serve() is running")
@@ -147,8 +139,9 @@ def _read_answer(answer: object) -> Response:
     if "error" in fields:
         error = _object(fields["error"], "error")
         raw_kind, message = _string(error, "kind"), _string(error, "message")
-        kind = HttpErrorKind(raw_kind) if raw_kind in HttpErrorKind else HttpErrorKind.UNKNOWN
-        raise HttpError(kind, message, raw_kind)
+        if raw_kind not in HttpErrorKind:
+            raise HttpError(HttpErrorKind.UNKNOWN, f"{raw_kind}: {message}")
+        raise HttpError(HttpErrorKind(raw_kind), message)
     ok = _object(fields.get("ok"), "ok")
     headers = _object(ok.get("headers"), "headers")
     if not all(isinstance(value, str) for value in headers.values()):

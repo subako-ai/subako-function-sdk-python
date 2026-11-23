@@ -13,7 +13,6 @@
 
 use std::ffi::{CStr, CString, c_char, c_int};
 use std::io::{self, BufRead};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// The worker passes no environment, so the runtime sets Python's own.
@@ -29,11 +28,14 @@ const ENVIRONMENT: [(&str, &str); 4] = [
 
 /// Runs `main` as a module, not a script, so its bytecode is used. fd 1 is
 /// the SDK's alone: `print` and anything else writing to `sys.stdout` goes to
-/// stderr.
+/// stderr. A `main` that returns without having started `serve()` exits 1.
 const RUN: &CStr = cr#"
 import runpy, sys
 sys.stdout = sys.__stdout__ = sys.stderr
 runpy.run_module("main", run_name="__main__", alter_sys=True)
+server = sys.modules.get("subako_function_sdk._server")
+if server is None or not server.serving.started:
+    sys.exit("main.py finished without calling serve() from subako_function_sdk")
 "#;
 
 const COMPILE: &CStr = cr#"
@@ -44,20 +46,13 @@ compiled = compileall.compile_dir(
 sys.exit(0 if compiled else 1)
 "#;
 
-/// Whether the SDK's `serve()` started, through `_subako.mark_served()`.
-static SERVED: AtomicBool = AtomicBool::new(false);
-
 fn main() {
     let compile = std::env::args().nth(1).as_deref() == Some("--compile");
     for (key, value) in ENVIRONMENT {
         // SAFETY: nothing else runs yet, let alone reads the environment.
         unsafe { std::env::set_var(key, value) };
     }
-    let code = run(if compile { COMPILE } else { RUN });
-    if code == 0 && !compile && !SERVED.load(Ordering::Relaxed) {
-        fail("main.py finished without calling serve() from subako_function_sdk");
-    }
-    std::process::exit(code)
+    std::process::exit(run(if compile { COMPILE } else { RUN }))
 }
 
 /// Runs `source` like `python -S -P -c`, with `_subako` built in: no `site`,
@@ -111,7 +106,7 @@ mod subako {
     use super::*;
     use python::{PyMethodDef, PyModuleDef, PyObject};
 
-    static mut METHODS: [PyMethodDef; 4] = [
+    static mut METHODS: [PyMethodDef; 3] = [
         PyMethodDef {
             ml_name: c"http_request".as_ptr(),
             ml_meth: Some(http_request),
@@ -123,12 +118,6 @@ mod subako {
             ml_meth: Some(read_line),
             ml_flags: python::METH_NOARGS,
             ml_doc: c"read_line() -> bytes | None\n--\n\nThe next stdin line without its line ending, waiting for it; None once stdin has ended.".as_ptr(),
-        },
-        PyMethodDef {
-            ml_name: c"mark_served".as_ptr(),
-            ml_meth: Some(mark_served),
-            ml_flags: python::METH_NOARGS,
-            ml_doc: c"mark_served() -> None\n--\n\nRecords that serve() started, so main.py may return.".as_ptr(),
         },
         PyMethodDef::SENTINEL,
     ];
@@ -189,12 +178,6 @@ mod subako {
             }
             Err(error) => raise_os_error(&format!("read stdin: {error}")),
         }
-    }
-
-    unsafe extern "C" fn mark_served(_: *mut PyObject, _: *mut PyObject) -> *mut PyObject {
-        SERVED.store(true, Ordering::Relaxed);
-        // SAFETY: returns a new reference to None.
-        unsafe { python::Py_GetConstant(python::Py_CONSTANT_NONE) }
     }
 
     /// Appends one line, its newline included, or what is left before stdin

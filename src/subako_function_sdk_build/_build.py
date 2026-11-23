@@ -9,11 +9,12 @@ from pathlib import Path
 from typing import cast
 
 import subako_function_sdk
+from subako_function_sdk._server import CLIENT_CAPABILITIES_KEY, PROTOCOL_VERSION_KEY, REVISION
+from subako_function_sdk._tool import DESCRIPTION_MAX_CHARS
 from subako_function_sdk_build._wasm import RUNTIME_DIR, run_module
 
 # What Core refuses at upload.
 PACKAGE_NAME = re.compile(r"[a-z0-9-]{1,32}")
-DESCRIPTION_MAX_CHARS = 1024
 MANIFEST_MAX_BYTES = 256 * 1024
 BUNDLE_MAX_BYTES = 64 * 1024 * 1024
 ASSETS_MAX_FILES = 10_000
@@ -29,12 +30,7 @@ _LIST_TOOLS = json.dumps(
         "jsonrpc": "2.0",
         "id": 1,
         "method": "tools/list",
-        "params": {
-            "_meta": {
-                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-                "io.modelcontextprotocol/clientCapabilities": {},
-            }
-        },
+        "params": {"_meta": {PROTOCOL_VERSION_KEY: REVISION, CLIENT_CAPABILITIES_KEY: {}}},
     }
 )
 
@@ -52,6 +48,8 @@ class Manifest:
 @dataclass(frozen=True)
 class BuildReport:
     tools: list[str]
+    app: list[str]
+    """The project's `.py` files the package carries, every one beside `main.py`, imported or not."""
     files: int
     bytes: int
 
@@ -64,9 +62,18 @@ def build(project: Path, out: Path) -> BuildReport:
     if secrets := sorted(path.name for path in project.iterdir() if path.name.startswith(".env")):
         raise BuildError(f"{', '.join(secrets)} would ship in the package; move it out of {project}")
     _prepare_out(out)
+    try:
+        return _build_into(project, out, manifest)
+    except BaseException:
+        # A half-built out is not a previous build, so the next build would refuse to replace it.
+        shutil.rmtree(out)
+        raise
+
+
+def _build_into(project: Path, out: Path, manifest: Manifest) -> BuildReport:
     assets = out / "assets"
     _copy_user_assets(project / "assets", assets)
-    _copy_app(project, assets / "app")
+    app = _copy_app(project, assets / "app")
     site_packages = assets / "site-packages"
     site_packages.mkdir()
     if (project / "uv.lock").is_file():
@@ -80,7 +87,7 @@ def build(project: Path, out: Path) -> BuildReport:
     (assets / MANIFEST).write_text(manifest_json + "\n")
     _compile(out)
     tools = _list_tools(out)
-    return _check_bundle(out, tools)
+    return _check_bundle(out, tools, app)
 
 
 def read_manifest(path: Path) -> Manifest:
@@ -127,12 +134,14 @@ def _copy_user_assets(source: Path, assets: Path) -> None:
     shutil.copytree(source, assets, ignore=_no_cache)
 
 
-def _copy_app(project: Path, app: Path) -> None:
+def _copy_app(project: Path, app: Path) -> list[str]:
     app.mkdir()
-    for path in sorted(project.glob("*.py")):
+    sources = sorted(project.glob("*.py"))
+    for path in sources:
         if path.is_symlink():
             raise BuildError(f"{path} is a symbolic link, which a package cannot hold")
         shutil.copy2(path, app / path.name)
+    return [path.name for path in sources]
 
 
 def _install_dependencies(project: Path, site_packages: Path) -> None:
@@ -226,7 +235,7 @@ def _list_tools(out: Path) -> list[str]:
         ) from error
 
 
-def _check_bundle(out: Path, tools: list[str]) -> BuildReport:
+def _check_bundle(out: Path, tools: list[str], app: list[str]) -> BuildReport:
     assets = [path for path in (out / "assets").rglob("*") if path.is_file()]
     if len(assets) > ASSETS_MAX_FILES:
         raise BuildError(f"assets/ holds {len(assets)} files; Core takes at most {ASSETS_MAX_FILES}")
@@ -236,7 +245,7 @@ def _check_bundle(out: Path, tools: list[str]) -> BuildReport:
     total = sum(path.stat().st_size for path in out.rglob("*") if path.is_file())
     if total > BUNDLE_MAX_BYTES:
         raise BuildError(f"the package is {total} bytes; Core takes at most {BUNDLE_MAX_BYTES}")
-    return BuildReport(tools=tools, files=len(assets), bytes=total)
+    return BuildReport(tools=tools, app=app, files=len(assets), bytes=total)
 
 
 def _no_cache(_directory: str, names: list[str]) -> list[str]:

@@ -5,6 +5,7 @@ Write Subako function packages in Python. Each tool becomes a function an agent 
 ```python
 from dataclasses import dataclass
 from typing import Annotated
+from urllib.parse import quote
 
 from subako_function_sdk import Param, http, serve, tool
 
@@ -17,7 +18,9 @@ class Stars:
 @tool
 def repo(owner: Annotated[str, Param("GitHub owner")], name: str) -> Stars:
     """A GitHub repository's stars."""
-    found = http.get(f"https://api.github.com/repos/{owner}/{name}")
+    # The model chooses owner and name, so quote them: ".." would otherwise reach another path.
+    url = f"https://api.github.com/repos/{quote(owner, safe='')}/{quote(name, safe='')}"
+    found = http.get(url, headers={"user-agent": "my-function"})
     return Stars(stars=found.json()["stargazers_count"])
 
 
@@ -25,7 +28,7 @@ serve([repo])
 ```
 
 - The function's name is the tool's name and its docstring is the description the model reads.
-- Type hints become the JSON Schema of the arguments, and arguments are checked against them: `str`, `int`, `float`, `bool`, `list[T]`, `Literal[...]`, `StrEnum`, `X | None`, dataclasses, and `Annotated[T, Param("...")]` for descriptions. A dataclass return also becomes the output schema.
+- Type hints become the JSON Schema of the arguments, and arguments are checked against them: `str`, `int`, `float`, `bool`, `list[T]`, `Literal[...]`, `StrEnum`, `X | None`, dataclasses, and `Annotated[T, Param("...")]` for descriptions. A dataclass return, or an `Answer` of one, also becomes the output schema.
 - A raised exception becomes a result the model reads with `isError` set. `async def` tools work too.
 - `http` goes through the worker, which applies the function's network grant and credentials. `save_to=` and `VolumeFile` move large or binary bodies through `/volume`.
 - `answer(value).with_image_file(path)` shows the model an image from `/volume`. Files are plain `open()` / `pathlib`.
