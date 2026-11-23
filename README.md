@@ -1,3 +1,56 @@
 # subako-function-sdk
 
-Write Subako function packages in Python.
+Write Subako function packages in Python. Each tool becomes a function an agent can call.
+
+```python
+from dataclasses import dataclass
+from typing import Annotated
+
+from subako_function_sdk import Param, http, serve, tool
+
+
+@dataclass
+class Stars:
+    stars: int
+
+
+@tool
+def repo(owner: Annotated[str, Param("GitHub owner")], name: str) -> Stars:
+    """A GitHub repository's stars."""
+    found = http.get(f"https://api.github.com/repos/{owner}/{name}")
+    return Stars(stars=found.json()["stargazers_count"])
+
+
+serve([repo])
+```
+
+- The function's name is the tool's name and its docstring is the description the model reads.
+- Type hints become the JSON Schema of the arguments, and arguments are checked against them: `str`, `int`, `float`, `bool`, `list[T]`, `Literal[...]`, `StrEnum`, `X | None`, dataclasses, and `Annotated[T, Param("...")]` for descriptions. A dataclass return also becomes the output schema.
+- A raised exception becomes a result the model reads with `isError` set. `async def` tools work too.
+- `http` goes through the worker, which applies the function's network grant and credentials. `save_to=` and `VolumeFile` move large or binary bodies through `/volume`.
+- `answer(value).with_image_file(path)` shows the model an image from `/volume`. Files are plain `open()` / `pathlib`.
+- `print()` goes to the logs; stdout carries only the protocol.
+
+Put a `subako-package.json` (`{"abi": 1, "name": ..., "description": ...}`) beside `main.py`, then:
+
+```sh
+uvx subako-function-sdk build   # writes dist/
+uvx subako-function-sdk pack    # packs dist/ into <name>.tar.gz
+subako function create <name>.tar.gz   # or: subako function push <function-id> <name>.tar.gz
+```
+
+Dependencies in `uv.lock` ship with the package; they must be pure Python. Code runs on CPython 3.15 compiled to WebAssembly, so these are unavailable: compiled packages (numpy, pydantic, cryptography), requests/httpx (use `http`), and from the standard library `ssl`, `socket`, `http.client`, `urllib.request`, `zlib`/`gzip`, `sqlite3`, `ctypes`, threads, `subprocess` and `multiprocessing`. Add `tzdata` for `zoneinfo` time zones.
+
+See [examples/github](examples/github).
+
+## Development
+
+```sh
+runtime/build.sh       # builds the shared module.wasm and lib.zip (see runtime/README.md)
+uv run pytest          # unit, server, packaging and e2e tests
+uv run ruff format --check && uv run ruff check && uv run pyright
+```
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT) at your option.
