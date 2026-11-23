@@ -1,0 +1,81 @@
+[project]
+name = "subako-function-sdk"
+version = "0.1.0"
+description = "Write Subako function packages in Python: tools that run in Subako's function worker."
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
+requires-python = ">=3.14"
+dependencies = ["wasmtime>=38"]
+
+[project.urls]
+Repository = "https://github.com/subako-ai/subako-function-sdk-python"
+
+[project.scripts]
+subako-function-sdk = "subako_function_sdk_build.__main__:main"
+
+[build-system]
+requires = ["uv_build>=0.10,<0.11"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = ["subako_function_sdk", "subako_function_sdk_build"]
+
+[dependency-groups]
+dev = [
+  "pytest>=9.1",
+  "pytest-cov>=7.1",
+  "inline-snapshot>=0.29",
+  "ruff>=0.17",
+  "pyright>=1.1.414",
+]
+
+[tool.ruff]
+line-length = 119
+target-version = "py314"
+
+[tool.ruff.lint]
+select = [
+  "E", "F", "I", "UP", "B", "SIM", "C4",
+  "TRY", "ASYNC", "TC", "FA", "S", "ARG", "PERF", "RUF", "PIE", "RET", "SLF", "PTH",
+  "D", "ANN", "PL", "N", "T20", "PT", "ISC", "PGH", "ERA", "TID", "LOG", "G",
+]
+ignore = [
+  "TRY003",  # exception messages inline, as in the sibling Python SDK
+  "PLR0913", # the wire takes what it takes
+  # A docstring is written only where the code alone does not say it, so none is required.
+  "D100", "D101", "D102", "D103", "D104", "D105", "D106", "D107",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "pep257"
+
+[tool.ruff.lint.isort]
+known-first-party = ["subako_function_sdk", "subako_function_sdk_build", "support"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004", "D", "SLF001", "ARG"]
+
+[tool.ruff.format]
+quote-style = "double"
+docstring-code-format = true
+
+[tool.pyright]
+typeCheckingMode = "strict"
+pythonVersion = "3.14"
+include = ["src", "tests", "examples"]
+reportUnnecessaryTypeIgnoreComment = "error"
+executionEnvironments = [
+  { root = "tests", reportPrivateUsage = false, extraPaths = ["tests"] },
+  { root = "." },
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+addopts = "--strict-markers --cov --cov-report=term-missing"
+markers = ["e2e: runs the built module.wasm (needs runtime/dist)"]
+
+[tool.coverage.run]
+branch = true
+source = ["subako_function_sdk", "subako_function_sdk_build"]
