@@ -1,0 +1,20 @@
+[package]
+name = "subako-function-runtime-python"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "The CPython module every Python function package shares: it runs /package/app/main.py."
+
+[[bin]]
+name = "module"
+path = "src/main.rs"
+
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"
