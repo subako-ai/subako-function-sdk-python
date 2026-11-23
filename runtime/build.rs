@@ -14,10 +14,15 @@ fn main() {
         panic!("{} is missing: run ./fetch-cpython.sh first", dir.display());
     };
     println!("cargo:rustc-link-search=native={}", dir.display());
+    // read_dir's order is the file system's (sorted on APFS, hashed on ext4),
+    // and the link order decides the data layout, so module.wasm's hash.
+    let mut names: Vec<String> = entries
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
     // libpython, the libraries its built-in modules use (expat, HACL*), and
     // the WASI emulation of signals, getpid and process clocks.
-    for entry in entries {
-        let name = entry.unwrap().file_name().into_string().unwrap();
+    for name in names {
         if let Some(lib) = name.strip_prefix("lib").and_then(|n| n.strip_suffix(".a")) {
             println!("cargo:rustc-link-lib=static={lib}");
         }
