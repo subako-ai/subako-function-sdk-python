@@ -1,12 +1,16 @@
+import dataclasses
 import re
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal, cast
 
 import pytest
 from inline_snapshot import snapshot
 
 from subako_function_sdk._schema import InvalidValueError, Param, describe
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def test_scalar_parameters_are_required_properties() -> None:
@@ -149,3 +153,54 @@ def test_dataclass_returns_have_an_output_schema_and_dump_to_json() -> None:
         }
     )
     assert description.dump_output(Stars(stars=3, color=Color.RED)) == {"stars": 3, "color": "red"}
+
+
+@dataclass
+class Outer:
+    inner: Address | None
+
+
+def test_a_nullable_nested_dataclass_output_is_closed_too() -> None:
+    def make() -> Outer: ...
+
+    output_schema = describe(make).output_schema
+    assert output_schema is not None
+    properties = cast("dict[str, dict[str, object]]", output_schema["properties"])
+    assert properties["inner"]["additionalProperties"] is False
+
+
+def test_a_default_factory_field_is_optional_with_no_default_shown() -> None:
+    @dataclass
+    class Tags:
+        names: list[str] = dataclasses.field(default_factory=list[str])
+
+    def tag(tags: Tags) -> None: ...
+
+    described = describe(tag)
+    tags_schema = cast("dict[str, object]", cast("dict[str, object]", described.input_schema["properties"])["tags"])
+    assert tags_schema["required"] == []
+    assert "default" not in cast("dict[str, dict[str, object]]", tags_schema["properties"])["names"]
+    assert described.parse_arguments({"tags": {}}) == {"tags": Tags(names=[])}
+
+
+def _with_annotations(annotations: dict[str, object]) -> Callable[..., None]:
+    def fn(value: str) -> None: ...
+
+    fn.__annotations__ = annotations
+    return fn
+
+
+@pytest.mark.parametrize(
+    ("annotations", "message"),
+    [
+        ({}, "value has no type hint"),
+        ({"value": dict[str, int]}, "not a type a tool's arguments can have"),
+        ({"value": Literal[1]}, "only string literals"),
+        ({"value": int | str}, r"only `X \| None` unions"),
+    ],
+)
+def test_types_a_tool_cannot_take_are_refused_when_it_is_described(
+    annotations: dict[str, object], message: str
+) -> None:
+    with pytest.raises(TypeError, match=message):
+        describe(_with_annotations(annotations))

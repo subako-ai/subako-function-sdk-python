@@ -138,3 +138,27 @@ def test_ignores_notifications_and_responses() -> None:
 
 def test_a_boolean_id_is_no_id_so_the_request_is_a_notification() -> None:
     assert SERVER.handle('{"jsonrpc":"2.0","id":true,"method":"tools/list"}') is None
+
+
+def test_refuses_a_line_that_is_neither_a_request_nor_a_response() -> None:
+    answered = SERVER.handle('{"jsonrpc":"2.0","id":5}')
+    assert answered is not None
+    assert json.loads(answered)["error"] == {
+        "code": -32600,
+        "message": "neither a request, a notification, nor a response",
+    }
+
+
+def test_refuses_a_call_whose_name_is_not_a_string() -> None:
+    assert ask("tools/call", {"name": 3})["error"] == {
+        "code": -32602,
+        "message": "invalid tools/call params: name is not a string",
+    }
+
+
+def test_echoes_string_and_float_ids() -> None:
+    for id_ in ("call-1", 1.5):
+        line = json.dumps({"jsonrpc": "2.0", "id": id_, "method": "server/discover", "params": {"_meta": META}})
+        answered = SERVER.handle(line)
+        assert answered is not None
+        assert json.loads(answered)["id"] == id_

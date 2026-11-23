@@ -27,7 +27,7 @@ TOOLS_TTL_MS = 24 * 60 * 60 * 1000
 # What Core refuses at upload.
 MAX_TOOLS = 64
 SCHEMA_MAX_BYTES = 64 * 1024
-SCHEMAS_MAX_BYTES = 256 * 1024
+FUNCTIONS_MAX_BYTES = 256 * 1024
 
 type Id = str | int | float
 type Message = dict[str, object]
@@ -144,10 +144,13 @@ def serve(tools: Sequence[Tool], info: ServerInfo | None = None, host: Host | No
     host.mark_served()
     if isinstance(host, WasmHost):
         install_bounded_stderr()
-    current_host.set(host)
-    while (line := host.read_line()) is not None:
-        if (answer := server.handle(line.decode(errors="replace"))) is not None:
-            host.write_line(answer)
+    token = current_host.set(host)
+    try:
+        while (line := host.read_line()) is not None:
+            if (answer := server.handle(line.decode(errors="replace"))) is not None:
+                host.write_line(answer)
+    finally:
+        current_host.reset(token)
 
 
 def _object(value: object) -> Message:
@@ -157,18 +160,22 @@ def _object(value: object) -> Message:
 def _check_upload_limits(tools: Sequence[Tool]) -> None:
     if not 1 <= len(tools) <= MAX_TOOLS:
         raise ValueError(f"a package serves 1 to {MAX_TOOLS} tools, not {len(tools)}")
-    seen: set[str] = set()
-    total = 0
+    if duplicates := sorted({tool.name for tool in tools if [t.name for t in tools].count(tool.name) > 1}):
+        raise ValueError(f"two tools are named {', '.join(duplicates)}")
+    functions: list[dict[str, object]] = []
     for tool in tools:
-        if tool.name in seen:
-            raise ValueError(f"two tools are named {tool.name}")
-        seen.add(tool.name)
         listing = tool.listing()
         for key in ("inputSchema", "outputSchema"):
-            if key in listing:
-                size = len(_wire.encode(listing[key]).encode())
-                if size > SCHEMA_MAX_BYTES:
-                    raise ValueError(f"tool {tool.name}: its {key} is over {SCHEMA_MAX_BYTES} bytes")
-                total += size
-    if total > SCHEMAS_MAX_BYTES:
-        raise ValueError(f"the tools' schemas are over {SCHEMAS_MAX_BYTES} bytes together")
+            if key in listing and len(_wire.encode(listing[key]).encode()) > SCHEMA_MAX_BYTES:
+                raise ValueError(f"tool {tool.name}: its {key} is over {SCHEMA_MAX_BYTES} bytes")
+        functions.append(
+            {
+                "name": tool.name,
+                "description": tool.description,
+                "input_schema": listing["inputSchema"],
+                "output_schema": listing.get("outputSchema", {}),
+            }
+        )
+    # Core measures the function list as it stores it, names and descriptions included.
+    if (size := len(_wire.encode(functions).encode())) > FUNCTIONS_MAX_BYTES:
+        raise ValueError(f"the tools hold {size} bytes serialized, over {FUNCTIONS_MAX_BYTES} bytes")

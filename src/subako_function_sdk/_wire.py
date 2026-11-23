@@ -9,8 +9,13 @@ class TooDeepError(ValueError):
 
 
 def encode(value: object) -> str:
-    """Write `value` as one compact JSON line, as the Rust and TypeScript SDKs do."""
-    return json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    """Write `value` as one compact JSON line, as the Rust and TypeScript SDKs do.
+
+    Raise `ValueError` for what JSON or UTF-8 cannot carry (NaN, a lone surrogate).
+    """
+    text = json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    text.encode()
+    return text
 
 
 def decode(text: str) -> object:

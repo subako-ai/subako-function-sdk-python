@@ -239,21 +239,23 @@ def _closed(schema: JsonSchema) -> JsonSchema:
             closed[key] = [_closed(member) for member in cast("list[JsonSchema]", value)]
         else:
             closed[key] = value
-    if schema.get("type") == "object":
+    kind = schema.get("type")
+    if kind == "object" or (isinstance(kind, list) and "object" in kind):
         closed["additionalProperties"] = False
     return closed
 
 
 def _parameters_of(fn: Callable[..., object]) -> list[_Field]:
     hints = get_type_hints(fn, include_extras=True)
-    return [
-        _Field(
-            name,
-            _shape_of(hints[name]),
-            _Default.REQUIRED if parameter.default is inspect.Parameter.empty else parameter.default,
-        )
-        for name, parameter in inspect.signature(fn).parameters.items()
-    ]
+    fields: list[_Field] = []
+    for name, parameter in inspect.signature(fn).parameters.items():
+        if parameter.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
+            raise TypeError(f"{name}: a tool takes named arguments, not *args or **kwargs")
+        if name not in hints:
+            raise TypeError(f"{name} has no type hint, which a tool's arguments need")
+        default = _Default.REQUIRED if parameter.default is inspect.Parameter.empty else parameter.default
+        fields.append(_Field(name, _shape_of(hints[name]), default))
+    return fields
 
 
 def _fields_of(cls: type) -> list[_Field]:
