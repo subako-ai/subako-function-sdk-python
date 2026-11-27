@@ -16,6 +16,8 @@ case "${1:-}" in
 esac
 
 ./fetch-cpython.sh
+# Every package ships _licenses beside this runtime, so it must name this CPython.
+cmp cpython/LICENSE ../src/subako_function_sdk_build/_licenses/CPython.txt
 cargo build --release --locked
 mkdir -p dist
 cp target/wasm32-wasip1/release/module.wasm dist/module.wasm

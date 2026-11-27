@@ -57,3 +57,5 @@ uv run ruff format --check && uv run ruff check && uv run pyright
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT) at your option.
+
+The runtime the wheel ships, and every package it builds, also holds CPython and the libraries it is built with, under their own licenses: see [the third-party licenses](src/subako_function_sdk_build/_licenses/README.md). `build` copies those notices into each package.

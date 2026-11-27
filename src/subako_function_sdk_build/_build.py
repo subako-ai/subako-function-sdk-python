@@ -21,7 +21,10 @@ ASSETS_MAX_FILES = 10_000
 ASSET_PATH_MAX_BYTES = 1024
 
 MANIFEST = "subako-package.json"
-RESERVED_ASSETS = frozenset({"app", "site-packages", "lib.zip", MANIFEST})
+RUNTIME_LICENSES = "runtime-licenses"
+RESERVED_ASSETS = frozenset({"app", "site-packages", "lib.zip", RUNTIME_LICENSES, MANIFEST})
+# The notices of what module.wasm and lib.zip hold besides this SDK; a package that carries them carries these too.
+_LICENSES_DIR = Path(__file__).parent / "_licenses"
 SDK_PACKAGE = "subako_function_sdk"
 _NATIVE_SUFFIXES = (".so", ".pyd", ".dylib")
 _PURE_WHEEL_TAGS = frozenset({"py3-none-any", "py2.py3-none-any"})
@@ -82,6 +85,7 @@ def _build_into(project: Path, out: Path, manifest: Manifest) -> BuildReport:
     shutil.copytree(Path(subako_function_sdk.__file__).parent, site_packages / SDK_PACKAGE, ignore=_no_cache)
     shutil.copy2(RUNTIME_DIR / "module.wasm", out / "module.wasm")
     shutil.copy2(RUNTIME_DIR / "lib.zip", assets / "lib.zip")
+    shutil.copytree(_LICENSES_DIR, assets / RUNTIME_LICENSES)
     manifest_json = json.dumps({"abi": 1, "name": manifest.name, "description": manifest.description}, indent=2)
     (out / MANIFEST).write_text(manifest_json + "\n")
     (assets / MANIFEST).write_text(manifest_json + "\n")

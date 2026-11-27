@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from subako_function_sdk_build import _build as build_module
 from subako_function_sdk_build._build import BuildError, _check_no_shadowing, _check_pure, build, read_manifest
 from subako_function_sdk_build._pack import pack
 from subako_function_sdk_build._wasm import RUNTIME_DIR
@@ -41,6 +42,18 @@ def test_build_lays_out_the_package_with_bytecode_for_every_module(project: Path
     assert sources
     for source in sources:
         assert list((source.parent / "__pycache__").glob(f"{source.stem}.cpython-315.pyc")), source
+
+
+def test_build_carries_the_runtime_s_third_party_licenses(project: Path, tmp_path: Path) -> None:
+    build(project, tmp_path / "dist")
+
+    shipped = tmp_path / "dist" / "assets" / "runtime-licenses"
+    expected = Path(build_module.__file__).parent / "_licenses"
+    names = sorted(str(path.relative_to(expected)) for path in expected.rglob("*") if path.is_file())
+    assert "CPython.txt" in names
+    assert sorted(str(path.relative_to(shipped)) for path in shipped.rglob("*") if path.is_file()) == names
+    for name in names:
+        assert (shipped / name).read_bytes() == (expected / name).read_bytes(), name
 
 
 def test_a_failed_build_leaves_nothing_the_next_build_refuses(project: Path, tmp_path: Path) -> None:

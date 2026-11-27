@@ -3,8 +3,9 @@ name = "subako-function-sdk"
 version = "0.1.0"
 description = "Write Subako function packages in Python: tools that run in Subako's function worker."
 readme = "README.md"
-license = "MIT OR Apache-2.0"
-license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
+# The SDK is MIT OR Apache-2.0; the rest is what the bundled runtime holds (src/subako_function_sdk_build/_licenses).
+license = "(MIT OR Apache-2.0) AND Python-2.0.1 AND MIT AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE", "src/subako_function_sdk_build/_licenses/**/*"]
 requires-python = ">=3.14"
 dependencies = ["wasmtime>=38"]
 
