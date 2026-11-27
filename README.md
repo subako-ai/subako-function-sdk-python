@@ -54,26 +54,6 @@ uv run pytest          # unit, server, packaging and e2e tests
 uv run ruff format --check && uv run ruff check && uv run pyright
 ```
 
-## Releasing
-
-Pushing a tag `vX.Y.Z` runs [release.yml](.github/workflows/release.yml): it reruns CI, builds the package with the runtime CI rebuilt and checked against `runtime/SHA256SUMS`, and publishes it to PyPI through trusted publishing. No PyPI token is stored. It stops before publishing when the tag is not on `main` or does not name the version in `pyproject.toml`.
-
-1. Open a pull request that bumps the version: `uv version --bump patch` (or `minor`, `major`) updates `pyproject.toml` and `uv.lock`.
-2. Once it is merged, tag that commit and push the tag:
-
-   ```sh
-   git fetch origin && git tag vX.Y.Z origin/main && git push origin vX.Y.Z
-   ```
-
-3. Approve the `pypi` deployment if the environment asks for a review, then check <https://pypi.org/project/subako-function-sdk/>.
-
-PyPI never takes the same version twice, so a release that failed after uploading needs the next version.
-
-Set up once, before the first release:
-
-- GitHub: Settings → Environments → create `pypi`, limited to tags matching `v*`. Required reviewers there gate every release.
-- PyPI: add a [pending trusted publisher](https://pypi.org/manage/account/publishing/) with project `subako-function-sdk`, owner `subako-ai`, repository `subako-function-sdk-python`, workflow `release.yml`, and environment `pypi`. The first release creates the project and turns it into an ordinary trusted publisher.
-
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT) at your option.

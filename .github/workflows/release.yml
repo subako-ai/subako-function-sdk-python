@@ -4,6 +4,11 @@ name: release
 # trusts this file, in this repository, running in the `pypi` environment: the
 # publish job trades its OIDC token for an upload token that lasts one upload,
 # so no PyPI token is stored.
+#
+# To release, merge a pull request that bumps the version (`uv version --bump
+# patch` updates pyproject.toml and uv.lock), then tag that commit on main and
+# push the tag. PyPI never takes a version twice, so a release that failed after
+# uploading needs the next version.
 on:
   push:
     tags: ["v*"]
