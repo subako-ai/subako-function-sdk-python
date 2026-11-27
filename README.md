@@ -30,7 +30,7 @@ serve([repo])
 - The function's name is the tool's name and its docstring is the description the model reads.
 - Type hints become the JSON Schema of the arguments, and arguments are checked against them: `str`, `int`, `float`, `bool`, `list[T]`, `Literal[...]`, `StrEnum`, `X | None`, dataclasses, and `Annotated[T, Param("...")]` for descriptions. A dataclass return, or an `Answer` of one, also becomes the output schema.
 - A raised exception becomes a result the model reads with `isError` set. `async def` tools work too.
-- `http` goes through the worker, which applies the function's network grant and credentials. `save_to=` and `VolumeFile` move large or binary bodies through `/volume`.
+- `http` is the only way out to the network. The worker sends each request for the function: only https, only to hosts the agent's function grant allows, and with any stored credential the grant names for that origin attached on the way out. A module has no sockets, so database drivers, WebSockets and any other protocol cannot connect. `save_to=` and `VolumeFile` move large or binary bodies through `/volume`.
 - `answer(value).with_image_file(path)` shows the model an image from `/volume`. Files are plain `open()` / `pathlib`.
 - `print()` goes to the logs; stdout carries only the protocol.
 
