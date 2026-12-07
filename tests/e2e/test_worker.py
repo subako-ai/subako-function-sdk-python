@@ -80,8 +80,6 @@ META: dict[str, object] = {
 
 MAIN = '''
 import asyncio
-import tempfile
-from pathlib import Path
 
 from subako_function_sdk import http, serve, tool
 
@@ -93,34 +91,13 @@ def fetch(url: str) -> str:
 
 
 @tool
-def noisy() -> str:
-    """Prints before it answers."""
-    print("a log line, not an answer")
-    return "quiet"
-
-
-@tool
-def scratch(text: str) -> str:
-    """Writes to the volume's tmp and reads it back."""
-    path = Path(tempfile.mkdtemp()) / "note.txt"
-    path.write_text(text)
-    return f"{path.parent.parent}:{path.read_text()}"
-
-
-@tool
 async def later() -> str:
     """Waits on the event loop."""
     await asyncio.sleep(0.01)
     return "later"
 
 
-@tool
-def huge() -> str:
-    """Answers with more than the worker's stdout takes."""
-    return "x" * (2 * 1024 * 1024)
-
-
-serve([fetch, noisy, scratch, later, huge])
+serve([fetch, later])
 '''
 
 
@@ -180,7 +157,7 @@ def test_lists_tools_within_the_startup_budget(dist: Path) -> None:
     run = run_module(dist / "module.wasm", dist / "assets", stdin=request("tools/list"))
     elapsed = time.perf_counter() - started
     tools = cast("list[dict[str, object]]", result(run)["tools"])
-    assert [tool["name"] for tool in tools] == ["fetch", "noisy", "scratch", "later", "huge"]
+    assert [tool["name"] for tool in tools] == ["fetch", "later"]
     assert elapsed < 0.5
 
 
@@ -208,20 +185,6 @@ def test_a_failed_host_call_is_a_tool_error(dist: Path, tmp_path: Path) -> None:
     assert text(run).startswith("HttpError: ")
 
 
-def test_print_goes_to_stderr_and_stdout_stays_answers(dist: Path, tmp_path: Path) -> None:
-    run = call(dist, tmp_path, "noisy")
-    assert text(run) == "quiet"
-    assert b"a log line, not an answer" in run.stderr
-
-
-def test_temporary_files_go_to_the_volume(dist: Path, tmp_path: Path) -> None:
-    assert text(call(dist, tmp_path, "scratch", {"text": "kept"})) == "/volume/tmp:kept"
-
-
-def test_an_async_tool_runs_on_wasi(dist: Path, tmp_path: Path) -> None:
-    assert text(call(dist, tmp_path, "later")) == "later"
-
-
 def test_deeply_nested_arguments_are_refused_not_a_trap(dist: Path, tmp_path: Path) -> None:
     nested: object = "leaf"
     for _ in range(2000):
@@ -229,10 +192,6 @@ def test_deeply_nested_arguments_are_refused_not_a_trap(dist: Path, tmp_path: Pa
     run = call(dist, tmp_path, "fetch", {"url": nested})
     assert run.exit_code == 0, run.stderr.decode()
     assert cast("dict[str, object]", run.lines()[0]["error"])["code"] == -32700
-
-
-def test_an_answer_past_the_stdout_limit_fails_the_call(dist: Path, tmp_path: Path) -> None:
-    assert call(dist, tmp_path, "huge").exit_code != 0
 
 
 def test_a_call_past_its_time_is_interrupted(dist: Path, tmp_path: Path) -> None:

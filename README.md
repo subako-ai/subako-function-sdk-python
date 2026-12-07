@@ -50,7 +50,7 @@ See [examples/github](examples/github).
 
 ```sh
 runtime/build.sh       # builds the shared module.wasm and lib.zip (see runtime/README.md)
-uv run pytest          # unit, server, packaging and e2e tests
+uv run pytest          # unit, server, packaging and e2e tests; tests/e2e/test_subako_cli.py also needs `subako` on PATH
 uv run ruff format --check && uv run ruff check && uv run pyright
 ```
 

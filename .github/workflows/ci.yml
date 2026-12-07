@@ -76,8 +76,22 @@ jobs:
         with:
           name: runtime
           path: src/subako_function_sdk_build/_runtime
+      # Runs packages through Subako's own function runtime: tests/e2e/test_subako_cli.py.
+      - name: Install the subako CLI
+        env:
+          VERSION: v0.2.14
+          SHA256: 3ef34777a33eda68ca382777f8c517d9d442c6766e72765913042c7866664a12
+          ARCHIVE: subako-cli-x86_64-unknown-linux-gnu
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/$ARCHIVE.tar.xz" \
+            "https://github.com/subako-ai/subako-cli/releases/download/$VERSION/$ARCHIVE.tar.xz"
+          echo "$SHA256  $RUNNER_TEMP/$ARCHIVE.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/$ARCHIVE.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$ARCHIVE" >> "$GITHUB_PATH"
       - run: uv sync --locked
-      # These tests skip without the runtime; here they must run, not skip.
-      - name: The runtime is in place
-        run: test -f src/subako_function_sdk_build/_runtime/module.wasm -a -f src/subako_function_sdk_build/_runtime/lib.zip
+      # These tests skip without the runtime or the CLI; here they must run, not skip.
+      - name: The runtime and the CLI are in place
+        run: |
+          test -f src/subako_function_sdk_build/_runtime/module.wasm -a -f src/subako_function_sdk_build/_runtime/lib.zip
+          command -v subako
       - run: uv run pytest tests/packaging tests/e2e -rs
