@@ -54,6 +54,17 @@ def test_bodies_go_as_text_json_or_a_volume_file(
     assert host.http_sent[0]["body"] == wire
 
 
+def test_a_method_may_be_named_by_its_string(host: FakeHost) -> None:
+    host.http_answers.append(ok(""))
+    http.request("https://example.com", method="POST")
+    assert host.http_sent[0]["method"] == "POST"
+
+
+def test_an_unknown_method_names_itself() -> None:
+    with pytest.raises(ValueError, match="'FETCH'"):
+        http.request("https://example.com", method="FETCH")
+
+
 def test_save_to_redirects_and_timeout_are_sent_and_a_saved_body_is_a_file(host: FakeHost) -> None:
     saved = {"ok": {"status": 200, "headers": {}, "body": {"type": "file", "path": "/volume/tmp/x", "bytes": 5}}}
     host.http_answers.append(json.dumps(saved))

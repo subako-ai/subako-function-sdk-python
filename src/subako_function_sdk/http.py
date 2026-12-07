@@ -92,7 +92,7 @@ class Response:
 def request(
     url: str,
     *,
-    method: Method = Method.GET,
+    method: Method | str = Method.GET,
     headers: dict[str, str] | None = None,
     body: str | JsonBody | VolumeFile | None = None,
     save_to: str | None = None,
@@ -100,7 +100,7 @@ def request(
     timeout: float | None = None,
 ) -> Response:
     """Send a request through the worker; raise `HttpError` when it produces no response."""
-    wire: dict[str, object] = {"method": method.value, "url": url, "headers": headers or {}}
+    wire: dict[str, object] = {"method": Method(method).value, "url": url, "headers": headers or {}}
     if body is not None:
         wire["body"] = _body_wire(body)
     wire["output"] = {"type": "inline"} if save_to is None else {"type": "file", "path": save_to}
