@@ -23,7 +23,7 @@ jobs:
   # Also rebuilds the runtime and checks it against runtime/SHA256SUMS; the
   # package ships that build, uploaded as the `runtime` artifact.
   check:
-    uses: ./.github/workflows/ci.yml
+    uses: $/.github/workflows/ci.yml
 
   build:
     needs: check

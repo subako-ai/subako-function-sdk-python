@@ -25,7 +25,7 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run ruff check
       - run: uv run pyright
-      - run: uvx zizmor@1 .github/workflows
+      - run: uvx zizmor@1.33.1 .github/workflows
       # Tests that need no runtime; packaging and e2e run in the e2e job.
       - run: uv run pytest tests/unit tests/server
 
