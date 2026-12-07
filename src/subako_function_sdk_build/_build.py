@@ -224,7 +224,8 @@ def _check_no_shadowing(site_packages: Path) -> None:
 def _compile(out: Path) -> None:
     run = run_module(out / "module.wasm", out / "assets", args=["--compile"], writable=True)
     if run.exit_code != 0:
-        raise BuildError(f"compiling to bytecode failed:\n{run.stderr.decode(errors='replace')}")
+        # compileall reports a file it cannot compile on stdout.
+        raise BuildError(f"compiling to bytecode failed:\n{(run.stdout + run.stderr).decode(errors='replace')}")
 
 
 def _list_tools(out: Path) -> list[str]:

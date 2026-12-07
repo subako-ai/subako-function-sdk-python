@@ -102,6 +102,10 @@ def _claim_reserved_asset(project: Path) -> None:
     (project / "assets" / "app").mkdir(parents=True)
 
 
+def _break_syntax(project: Path) -> None:
+    (project / "main.py").write_text("def f(:\n    pass\n")
+
+
 def _never_serve(project: Path) -> None:
     (project / "main.py").write_text("print('no serve')\n")
 
@@ -113,6 +117,7 @@ def _never_serve(project: Path) -> None:
         (_drop_main, "main.py is missing"),
         (_break_manifest, "abi must be 1"),
         (_claim_reserved_asset, "assets/ may not hold app"),
+        (_break_syntax, r"(?s)/package/app/main\.py.*SyntaxError"),
         (_never_serve, "did not answer tools/list"),
     ],
 )
