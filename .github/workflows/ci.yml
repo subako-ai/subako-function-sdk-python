@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.10.12"
+          python-version: "3.14"
+      - run: uv sync --locked
+      - run: uv run ruff format --check
+      - run: uv run ruff check
+      - run: uv run pyright
+      - run: uvx zizmor@1.33.1 .github/workflows
+      # Tests that need no runtime; packaging and e2e run in the e2e job.
+      - run: uv run pytest tests/unit tests/server
+
+  # Every package ships the runtime this job builds, so it must be what its
+  # pinned sources build: the hashes in runtime/SHA256SUMS.
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.10.12"
+          python-version: "3.14"
+      - name: Rebuild the runtime
+        run: runtime/build.sh
+      # Uploaded before the comparison, so a mismatch can be diffed.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runtime
+          path: |
+            runtime/dist/module.wasm
+            runtime/dist/lib.zip
+          if-no-files-found: error
+      - name: The rebuilt runtime is what SHA256SUMS records
+        run: git diff --exit-code runtime/SHA256SUMS
+      - name: Lint the runtime
+        working-directory: runtime
+        run: |
+          cargo fmt --check
+          cargo clippy --locked -- -D warnings
+
+  e2e:
+    needs: runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.10.12"
+          python-version: "3.14"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runtime
+          path: src/subako_function_sdk_build/_runtime
+      # Runs packages through Subako's own function runtime: tests/e2e/test_subako_cli.py.
+      - name: Install the subako CLI
+        env:
+          VERSION: v0.2.14
+          SHA256: 3ef34777a33eda68ca382777f8c517d9d442c6766e72765913042c7866664a12
+          ARCHIVE: subako-cli-x86_64-unknown-linux-gnu
+        run: |
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/$ARCHIVE.tar.xz" \
+            "https://github.com/subako-ai/subako-cli/releases/download/$VERSION/$ARCHIVE.tar.xz"
+          echo "$SHA256  $RUNNER_TEMP/$ARCHIVE.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/$ARCHIVE.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$ARCHIVE" >> "$GITHUB_PATH"
+      - run: uv sync --locked
+      # These tests skip without the runtime or the CLI; here they must run, not skip.
+      - name: The runtime and the CLI are in place
+        run: |
+          test -f src/subako_function_sdk_build/_runtime/module.wasm -a -f src/subako_function_sdk_build/_runtime/lib.zip
+          command -v subako
+      - run: uv run pytest tests/packaging tests/e2e -rs

@@ -1,0 +1,87 @@
+[project]
+name = "subako-function-sdk"
+version = "0.1.0"
+description = "Write Subako function packages in Python: tools that run in Subako's function worker."
+readme = "README.md"
+# The SDK is MIT OR Apache-2.0; the rest is what the bundled runtime holds (src/subako_function_sdk_build/_licenses).
+license = "(MIT OR Apache-2.0) AND Python-2.0.1 AND MIT AND BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND (Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT)"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE", "src/subako_function_sdk_build/_licenses/**/*"]
+requires-python = ">=3.14"
+dependencies = ["wasmtime>=38"]
+
+[project.urls]
+Repository = "https://github.com/subako-ai/subako-function-sdk-python"
+
+[project.scripts]
+subako-function-sdk = "subako_function_sdk_build.__main__:main"
+
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = ["subako_function_sdk", "subako_function_sdk_build"]
+
+[dependency-groups]
+dev = [
+  "pytest>=9.1",
+  "pytest-cov>=7.1",
+  "inline-snapshot>=0.29",
+  "ruff>=0.17",
+  "pyright>=1.1.414",
+]
+
+[tool.ruff]
+line-length = 119
+target-version = "py314"
+
+[tool.ruff.lint]
+select = [
+  "E", "F", "I", "UP", "B", "SIM", "C4",
+  "TRY", "ASYNC", "TC", "FA", "S", "ARG", "PERF", "RUF", "PIE", "RET", "SLF", "PTH",
+  "D", "ANN", "PL", "N", "T20", "PT", "ISC", "PGH", "ERA", "TID", "LOG", "G",
+]
+ignore = [
+  "TRY003",  # exception messages inline, as in the sibling Python SDK
+  "PLR0913", # the wire takes what it takes
+  # A docstring is written only where the code alone does not say it, so none is required.
+  "D100", "D101", "D102", "D103", "D104", "D105", "D106", "D107",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "pep257"
+
+[tool.ruff.lint.isort]
+known-first-party = ["subako_function_sdk", "subako_function_sdk_build", "support"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests run the CLI and uv with arguments they build themselves.
+"tests/**" = ["S101", "S603", "PLR2004", "D", "SLF001", "ARG"]
+# The build runs uv with arguments it builds itself, never a shell.
+"src/subako_function_sdk_build/_build.py" = ["S603"]
+# Only async tools import asyncio, which costs every call of a fresh instance tens of milliseconds.
+"src/subako_function_sdk/_tool.py" = ["PLC0415"]
+
+[tool.ruff.format]
+quote-style = "double"
+docstring-code-format = true
+
+[tool.pyright]
+typeCheckingMode = "strict"
+pythonVersion = "3.14"
+include = ["src", "tests", "examples"]
+reportUnnecessaryTypeIgnoreComment = "error"
+executionEnvironments = [
+  { root = "tests", reportPrivateUsage = false, extraPaths = ["tests"] },
+  { root = "." },
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+addopts = "--strict-markers --cov --cov-report=term-missing"
+markers = ["e2e: runs the built module.wasm (needs src/subako_function_sdk_build/_runtime, from runtime/build.sh)"]
+
+[tool.coverage.run]
+branch = true
+source = ["subako_function_sdk", "subako_function_sdk_build"]
