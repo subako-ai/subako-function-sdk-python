@@ -81,7 +81,7 @@ META: dict[str, object] = {
 MAIN = '''
 import asyncio
 
-from subako_function_sdk import http, serve, tool
+from subako_function_sdk import Occurred, Polled, event, http, serve, tool
 
 
 @tool
@@ -97,7 +97,22 @@ async def later() -> str:
     return "later"
 
 
-serve([fetch, later])
+@event(name="page.changed")
+class PageChanged:
+    """A page's text changes."""
+
+    @staticmethod
+    def start(url: str) -> str:
+        return http.get(url).text
+
+    @staticmethod
+    async def poll(url: str, cursor: str) -> Polled[str]:
+        await asyncio.sleep(0.01)
+        text = http.get(url).text
+        return Polled([Occurred(f"{url}@{text}", text)] if text != cursor else [], text)
+
+
+serve([fetch, later], events=[PageChanged])
 '''
 
 
@@ -192,6 +207,36 @@ def test_deeply_nested_arguments_are_refused_not_a_trap(dist: Path, tmp_path: Pa
     run = call(dist, tmp_path, "fetch", {"url": nested})
     assert run.exit_code == 0, run.stderr.decode()
     assert cast("dict[str, object]", run.lines()[0]["error"])["code"] == -32700
+
+
+def test_an_event_is_started_and_polled_through_subako_http(dist: Path, tmp_path: Path) -> None:
+    pages = iter(["v1", "v2"])
+
+    def worker(request: dict[str, object]) -> dict[str, object]:
+        return {"ok": {"status": 200, "headers": {}, "body": {"type": "inline", "text": next(pages)}}}
+
+    def poll(cursor: str | None) -> Run:
+        params: dict[str, object] = {"name": "page.changed", "arguments": {"url": "https://example.com/page"}}
+        stdin = request("events/poll", params if cursor is None else {**params, "cursor": cursor})
+        return run_module(dist / "module.wasm", dist / "assets", stdin=stdin, volume_tmp=tmp_path, http=worker)
+
+    started = result(poll(None))
+    assert started == {
+        "events": [],
+        "cursor": "subako.cursor.v1;quiet=0:v1",
+        "hasMore": False,
+        "truncated": False,
+        "resultType": "complete",
+        "_meta": {"io.modelcontextprotocol/serverInfo": {"name": "e2e", "version": "0.0.0"}},
+    }
+    polled = result(poll(cast("str", started["cursor"])))
+    (occurred,) = cast("list[dict[str, object]]", polled["events"])
+    assert (occurred["eventId"], occurred["name"], occurred["data"]) == (
+        "https://example.com/page@v2",
+        "page.changed",
+        "v2",
+    )
+    assert polled["cursor"] == "subako.cursor.v1;quiet=0:v2"
 
 
 def test_a_call_past_its_time_is_interrupted(dist: Path, tmp_path: Path) -> None:
