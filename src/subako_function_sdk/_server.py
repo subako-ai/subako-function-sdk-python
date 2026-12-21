@@ -4,12 +4,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
 from subako_function_sdk import _wire
+from subako_function_sdk._event import PollError, PollErrorKind
 from subako_function_sdk._host import Host, WasmHost, current_host, install_bounded_stderr
 from subako_function_sdk._tool import failure
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from subako_function_sdk._event import Event
     from subako_function_sdk._tool import Tool
 
 # The revision, keys and codes the Rust function SDK answers with.
@@ -21,7 +23,11 @@ PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
+INTERNAL_ERROR = -32603
 UNSUPPORTED_PROTOCOL_VERSION = -32022
+NOT_FOUND = -32023
+"""The Events extension's `NotFound`."""
+EVENTS_EXTENSION = "io.modelcontextprotocol/events"
 TOOLS_TTL_MS = 24 * 60 * 60 * 1000
 
 # What Core refuses at upload.
@@ -49,12 +55,13 @@ class ServerInfo:
 
 
 class Server:
-    """Answers the worker's MCP request lines with `tools`."""
+    """Answers the worker's MCP request lines with `tools` and `events`."""
 
-    def __init__(self, tools: Sequence[Tool], info: ServerInfo) -> None:
-        _check_upload_limits(tools)
+    def __init__(self, tools: Sequence[Tool], info: ServerInfo, events: Sequence[Event] = ()) -> None:
+        _check_upload_limits(tools, events)
         self._tools = {tool.name: tool for tool in tools}
         self._listing = [tool.listing() for tool in tools]
+        self._events = {event.name: event for event in events}
         self._info = info
 
     def handle(self, line: str) -> str | None:
@@ -92,16 +99,20 @@ class Server:
             return refusal
         match method:
             case "server/discover":
-                return self._respond(id_, {"supportedVersions": [REVISION], "capabilities": {"tools": {}}})
+                return self._respond(id_, {"supportedVersions": [REVISION], "capabilities": self._capabilities()})
             case "tools/list":
-                # Every tool is on the first page, so no cursor names another.
-                if "cursor" in params:
-                    return self._refuse(id_, INVALID_PARAMS, "no such cursor")
-                return self._respond(id_, {"tools": self._listing, "ttlMs": TOOLS_TTL_MS, "cacheScope": "public"})
+                return self._list_tools(id_, params)
             case "tools/call":
                 return self._call(id_, params)
+            case "events/list" | "events/poll":
+                return self._answer_events(id_, method, params)
             case _:
                 return self._refuse(id_, METHOD_NOT_FOUND, f"unknown method: {method}")
+
+    def _capabilities(self) -> dict[str, object]:
+        if not self._events:
+            return {"tools": {}}
+        return {"tools": {}, "extensions": {EVENTS_EXTENSION: {}}}
 
     def _check_meta(self, id_: Id, meta: Message) -> str | None:
         version = meta.get(PROTOCOL_VERSION_KEY)
@@ -131,6 +142,38 @@ class Server:
             return self._respond(id_, failure(f"unknown tool: {name}"))
         return self._respond(id_, tool.call(params.get("arguments")))
 
+    def _list_tools(self, id_: Id, params: Message) -> str:
+        # Every tool is on the first page, so no cursor names another.
+        if "cursor" in params:
+            return self._refuse(id_, INVALID_PARAMS, "no such cursor")
+        return self._respond(id_, {"tools": self._listing, "ttlMs": TOOLS_TTL_MS, "cacheScope": "public"})
+
+    def _answer_events(self, id_: Id, method: str, params: Message) -> str:
+        if method == "events/poll":
+            return self._poll(id_, params)
+        # Every event is on the first page, as every tool is.
+        if "cursor" in params:
+            return self._refuse(id_, INVALID_PARAMS, "no such cursor")
+        return self._respond(id_, {"events": [event.listing() for event in self._events.values()]})
+
+    def _poll(self, id_: Id, params: Message) -> str:
+        name, cursor = params.get("name"), params.get("cursor")
+        if not isinstance(name, str):
+            return self._refuse(id_, INVALID_PARAMS, "invalid events/poll params: name is not a string")
+        if cursor is not None and not isinstance(cursor, str):
+            return self._refuse(id_, INVALID_PARAMS, "invalid events/poll params: cursor is not a string")
+        event = self._events.get(name)
+        if event is None:
+            return self._refuse(id_, NOT_FOUND, f"unknown event: {name}")
+        try:
+            return self._respond(id_, event.answer(params.get("arguments"), cursor))
+        except PollError as error:
+            match error.kind:
+                case PollErrorKind.INVALID_ARGUMENTS:
+                    return self._refuse(id_, INVALID_PARAMS, error.message)
+                case PollErrorKind.FAILED:
+                    return self._refuse(id_, INTERNAL_ERROR, error.message)
+
     def _respond(self, id_: Id, fields: dict[str, object]) -> str:
         result = {
             **fields,
@@ -146,10 +189,16 @@ class Server:
         return _wire.encode({"jsonrpc": "2.0", "id": id_, "error": error})
 
 
-def serve(tools: Sequence[Tool], info: ServerInfo | None = None, host: Host | None = None) -> None:
-    """Answer the worker's requests with `tools` until it closes stdin. Call it once, from `main.py`."""
+def serve(
+    tools: Sequence[Tool],
+    info: ServerInfo | None = None,
+    host: Host | None = None,
+    *,
+    events: Sequence[Event] = (),
+) -> None:
+    """Answer the worker's requests with `tools` and `events` until it closes stdin. Call it once, from `main.py`."""
     host = host or WasmHost()
-    server = Server(tools, info or ServerInfo(name=host.package_name()))
+    server = Server(tools, info or ServerInfo(name=host.package_name()), events)
     serving.started = True
     if isinstance(host, WasmHost):
         install_bounded_stderr()
@@ -166,11 +215,13 @@ def _object(value: object) -> Message:
     return cast("Message", value) if isinstance(value, dict) else {}
 
 
-def _check_upload_limits(tools: Sequence[Tool]) -> None:
-    if not 1 <= len(tools) <= MAX_TOOLS:
-        raise ValueError(f"a package serves 1 to {MAX_TOOLS} tools, not {len(tools)}")
+def _check_upload_limits(tools: Sequence[Tool], events: Sequence[Event]) -> None:
+    if len(tools) > MAX_TOOLS or not (tools or events):
+        raise ValueError(f"a package serves up to {MAX_TOOLS} tools, and at least one tool or event")
     if duplicates := sorted({tool.name for tool in tools if [t.name for t in tools].count(tool.name) > 1}):
         raise ValueError(f"two tools are named {', '.join(duplicates)}")
+    if duplicates := sorted({event.name for event in events if [e.name for e in events].count(event.name) > 1}):
+        raise ValueError(f"two events are named {', '.join(duplicates)}")
     functions: list[dict[str, object]] = []
     for tool in tools:
         listing = tool.listing()

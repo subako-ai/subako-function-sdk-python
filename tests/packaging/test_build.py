@@ -58,7 +58,7 @@ def test_build_carries_the_runtime_s_third_party_licenses(project: Path, tmp_pat
 
 def test_a_failed_build_leaves_nothing_the_next_build_refuses(project: Path, tmp_path: Path) -> None:
     main = (project / "main.py").read_text()
-    (project / "main.py").write_text(main.replace("serve([repo])", ""))
+    (project / "main.py").write_text(main.replace("serve([repo], events=[IssueOpened])", ""))
     with pytest.raises(BuildError, match="did not answer tools/list"):
         build(project, tmp_path / "dist")
     assert not (tmp_path / "dist").exists()

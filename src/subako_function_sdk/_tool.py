@@ -46,7 +46,7 @@ class Tool:
         except InvalidValueError as error:
             return failure(f"Invalid arguments: {error}")
         try:
-            returned = _settle(self.fn(**kwargs))
+            returned = settle(self.fn(**kwargs))
             value, extra = _split(returned)
             try:
                 sent = self.described.dump_output(value)
@@ -73,7 +73,7 @@ def tool(fn: Callable[..., object]) -> Tool:
     return Tool(name=name, description=description, fn=fn, described=describe(fn))
 
 
-def _settle(returned: object) -> object:
+def settle(returned: object) -> object:
     """Return `returned`, first running it to its end when it is a coroutine."""
     if not inspect.iscoroutine(returned):
         return returned

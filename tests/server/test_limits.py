@@ -28,8 +28,8 @@ def test_two_tools_may_not_share_a_name() -> None:
 
 
 @pytest.mark.parametrize("count", [0, 65])
-def test_a_package_serves_1_to_64_tools(count: int) -> None:
-    with pytest.raises(ValueError, match="1 to 64 tools"):
+def test_a_package_serves_up_to_64_tools_and_something(count: int) -> None:
+    with pytest.raises(ValueError, match="up to 64 tools, and at least one tool or event"):
         Server([make_tool(f"t{index}") for index in range(count)], INFO)
 
 
