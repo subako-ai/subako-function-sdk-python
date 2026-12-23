@@ -146,6 +146,13 @@ def test_compiled_wheels_are_refused(tmp_path: Path) -> None:
         _check_pure(tmp_path)
 
 
+def test_a_wheel_for_python_2_and_3_is_pure(tmp_path: Path) -> None:
+    info = tmp_path / "tzdata-2026.6.dist-info"
+    info.mkdir()
+    (info / "WHEEL").write_text("Wheel-Version: 1.0\nTag: py2-none-any\nTag: py3-none-any\n")
+    _check_pure(tmp_path)
+
+
 def test_a_dependency_cannot_replace_the_standard_library_or_the_sdk(tmp_path: Path) -> None:
     (tmp_path / "json").mkdir()
     (tmp_path / "subako_function_sdk.py").write_text("")
