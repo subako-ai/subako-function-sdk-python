@@ -27,7 +27,7 @@ RESERVED_ASSETS = frozenset({"app", "site-packages", "lib.zip", RUNTIME_LICENSES
 _LICENSES_DIR = Path(__file__).parent / "_licenses"
 SDK_PACKAGE = "subako_function_sdk"
 _NATIVE_SUFFIXES = (".so", ".pyd", ".dylib")
-_PURE_WHEEL_TAGS = frozenset({"py3-none-any", "py2.py3-none-any"})
+_PURE_WHEEL_TAGS = frozenset({"py2-none-any", "py3-none-any", "py2.py3-none-any"})
 _LIST_TOOLS = json.dumps(
     {
         "jsonrpc": "2.0",
